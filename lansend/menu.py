@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Callable
 
 from rich.console import Console
 from rich.prompt import Confirm, Prompt
@@ -12,7 +11,16 @@ from rich.table import Table
 
 from lansend.config import AppConfig, ConfigError, load_config, save_config
 from lansend.device_identity import DeviceIdentity, IdentityError, default_identity_path, load_or_create_identity
-from lansend.discovery import DiscoveredDevice, DiscoveryError, discover_devices, serve_discovery
+from lansend.discovery import (
+    DiscoveredDevice,
+    DiscoveryError,
+    DiscoveryUnavailable,
+    discover_devices,
+    discover_zeroconf,
+    serve_discovery,
+    serve_zeroconf,
+    zeroconf_available,
+)
 from lansend.transfer import (
     TransferError,
     TransferIntegrityError,
@@ -78,12 +86,15 @@ class LanSendApp:
         self.devices: list[DiscoveredDevice] = []
         self._discovery_stop = threading.Event()
         self._discovery_thread: threading.Thread | None = None
+        self._zeroconf_thread: threading.Thread | None = None
         self._discovery_error: Exception | None = None
+        self._zeroconf_error: Exception | None = None
 
     def start(self) -> None:
         """Mulai responder discovery di background."""
         self._discovery_stop.clear()
         self._discovery_error = None
+        self._zeroconf_error = None
 
         def worker() -> None:
             try:
@@ -91,12 +102,28 @@ class LanSendApp:
                     self.identity,
                     self._discovery_stop,
                     port=self.config.discovery_port,
+                    transfer_port=self.config.transfer_port,
                 )
             except Exception as exc:
                 self._discovery_error = exc
 
         self._discovery_thread = threading.Thread(target=worker, name="lansend-discovery", daemon=True)
         self._discovery_thread.start()
+        if zeroconf_available():
+            def zeroconf_worker() -> None:
+                try:
+                    serve_zeroconf(
+                        self.identity,
+                        self._discovery_stop,
+                        transfer_port=self.config.transfer_port,
+                    )
+                except Exception as exc:
+                    self._zeroconf_error = exc
+
+            self._zeroconf_thread = threading.Thread(
+                target=zeroconf_worker, name="lansend-zeroconf", daemon=True
+            )
+            self._zeroconf_thread.start()
 
     def stop(self) -> None:
         """Hentikan responder discovery sebelum proses keluar."""
@@ -104,6 +131,9 @@ class LanSendApp:
         if self._discovery_thread is not None:
             self._discovery_thread.join(timeout=1)
             self._discovery_thread = None
+        if self._zeroconf_thread is not None:
+            self._zeroconf_thread.join(timeout=1)
+            self._zeroconf_thread = None
 
     def _save_settings(self) -> None:
         save_config(self.config, self.config_path)
@@ -141,19 +171,28 @@ class LanSendApp:
         self.console.print(f"Nama device ini: [bold]{self.identity.device_name}[/bold]")
         if self._discovery_error is not None:
             self.console.print(f"Responder discovery tidak aktif: {self._discovery_error}", style="yellow")
+        if self._zeroconf_error is not None:
+            self.console.print(f"Responder Zeroconf tidak aktif: {self._zeroconf_error}", style="yellow")
 
     def scan_devices(self) -> list[DiscoveredDevice]:
         self.console.print("Mencari device di jaringan lokal...")
-        try:
-            self.devices = discover_devices(
-                self.identity,
-                timeout=3,
-                port=self.config.discovery_port,
-            )
-        except (DiscoveryError, OSError) as exc:
-            self.console.print(f"Discovery gagal: {exc}", style="red")
-            self.devices = []
-            return self.devices
+        self.devices = []
+        if zeroconf_available():
+            try:
+                self.devices = discover_zeroconf(self.identity, timeout=3)
+            except (DiscoveryError, DiscoveryUnavailable, OSError) as exc:
+                self.console.print(f"Zeroconf tidak tersedia, mencoba UDP: {exc}", style="yellow")
+        if not self.devices:
+            try:
+                self.devices = discover_devices(
+                    self.identity,
+                    timeout=3,
+                    port=self.config.discovery_port,
+                )
+            except (DiscoveryError, OSError) as exc:
+                self.console.print(f"Discovery gagal: {exc}", style="red")
+                self.devices = []
+                return self.devices
         if not self.devices:
             self.console.print("Tidak ada device LANSend yang merespons.", style="yellow")
             return self.devices
@@ -161,9 +200,10 @@ class LanSendApp:
         table.add_column("No.", justify="right")
         table.add_column("Nama")
         table.add_column("Alamat")
+        table.add_column("Port")
         table.add_column("OS")
         for number, device in enumerate(self.devices, 1):
-            table.add_row(str(number), device.device_name, device.address, device.platform)
+            table.add_row(str(number), device.device_name, device.address, str(device.port), device.platform)
         self.console.print(table)
         return self.devices
 
@@ -196,7 +236,7 @@ class LanSendApp:
                 result = send_file(
                     source,
                     device.address,
-                    self.config.transfer_port,
+                    device.port,
                     identity=self.identity,
                     timeout=self.config.timeout,
                     max_file_size=self.config.max_file_size,

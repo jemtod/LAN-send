@@ -29,6 +29,7 @@ def test_json_message_round_trip():
         {"type": "offer", "filename": "a.txt", "size_bytes": -1, "sha256": "a" * 64},
         {"type": "offer", "filename": "a.txt", "size_bytes": True, "sha256": "a" * 64},
         {"type": "offer", "filename": "a.txt", "size_bytes": 1, "sha256": "xyz"},
+        {"type": "device", "device_id": "id", "device_name": "PC", "platform": "Linux", "lansend_version": "0.1", "transfer_port": 0},
         {"type": "accept", "unexpected": "field"},
     ],
 )

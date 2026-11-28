@@ -2,7 +2,10 @@ import pytest
 
 from lansend.device_identity import DeviceIdentity
 from lansend.discovery import (
+    DEFAULT_TRANSFER_PORT,
     DiscoveryError,
+    make_zeroconf_properties,
+    parse_zeroconf_properties,
     make_discovery_request,
     make_discovery_response,
     parse_discovery_response,
@@ -32,6 +35,27 @@ def test_discovery_response_parses_platform_and_source_ip():
     assert device.address == "192.168.1.22"
     assert device.platform
     assert device.lansend_version == response["lansend_version"]
+    assert device.port == DEFAULT_TRANSFER_PORT
+
+
+def test_zeroconf_properties_parse_without_zeroconf_runtime():
+    identity = DeviceIdentity("device-789", "Laptop mDNS")
+    properties = make_zeroconf_properties(identity, transfer_port=46001)
+
+    device = parse_zeroconf_properties(properties, "10.0.0.8", 46001)
+
+    assert device.device_id == identity.device_id
+    assert device.device_name == identity.device_name
+    assert device.port == 46001
+
+
+def test_zeroconf_properties_reject_bad_port():
+    identity = DeviceIdentity("device-789", "Laptop mDNS")
+    properties = make_zeroconf_properties(identity)
+    properties[b"transfer_port"] = b"bad"
+
+    with pytest.raises(DiscoveryError, match="Port service"):
+        parse_zeroconf_properties(properties, "10.0.0.8", DEFAULT_TRANSFER_PORT)
 
 
 def test_parser_rejects_other_message_types():

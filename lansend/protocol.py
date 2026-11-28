@@ -60,7 +60,7 @@ def validate_message(message: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "device": (
             {"type", "device_id", "device_name", "platform", "lansend_version"},
-            set(),
+            {"transfer_port"},
         ),
         "offer": (
             {"type", "filename", "size_bytes", "sha256"},
@@ -96,6 +96,11 @@ def validate_message(message: Mapping[str, Any]) -> dict[str, Any]:
             raise ProtocolError("size_bytes harus berupa bilangan bulat nol atau lebih.")
         if not isinstance(data["sha256"], str) or not _SHA256_RE.fullmatch(data["sha256"]):
             raise ProtocolError("sha256 harus berisi 64 digit heksadesimal.")
+
+    if "transfer_port" in data:
+        transfer_port = data["transfer_port"]
+        if isinstance(transfer_port, bool) or not isinstance(transfer_port, int) or not 1 <= transfer_port <= 65535:
+            raise ProtocolError("transfer_port harus berada di antara 1 dan 65535.")
 
     return data
 
