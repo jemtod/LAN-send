@@ -42,9 +42,9 @@ def _validate_name(name: str) -> str:
 
 
 def _save_identity(path: Path, identity: DeviceIdentity) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
         ) as stream:
