@@ -39,10 +39,10 @@ sequenceDiagram
 
 ## Clone and install
 
-Clone the repository on each device. Replace `YOUR_REPOSITORY_URL` with the URL of your Git repository:
+Clone the repository on each device:
 
 ```bash
-git clone YOUR_REPOSITORY_URL LANSend
+git clone https://github.com/jemtod/LAN-send.git
 cd LANSend
 ```
 
